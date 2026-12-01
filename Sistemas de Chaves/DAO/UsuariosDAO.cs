@@ -84,6 +84,34 @@ public sealed class UsuariosDAO
         await command.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task AtualizarAsync(Usuario usuario, string? senhaHash, CancellationToken ct = default)
+    {
+        await using var connection = await _database.OpenAsync(ct);
+        await using var command = new MySqlCommand("""
+            UPDATE usuarios
+            SET codigo=@codigo, nome=@nome, email=@email, categoria_id=@categoria,
+                nivel_acesso=@nivel, senha_hash=COALESCE(@senha, senha_hash)
+            WHERE id=@id
+            """, connection);
+        command.Parameters.AddWithValue("@codigo", usuario.Codigo.Trim());
+        command.Parameters.AddWithValue("@nome", usuario.Nome.Trim());
+        command.Parameters.AddWithValue("@email", usuario.Email.Trim().ToLowerInvariant());
+        command.Parameters.AddWithValue("@categoria", usuario.CategoriaId);
+        command.Parameters.AddWithValue("@nivel", NormalizarNivel(usuario.NivelAcesso));
+        command.Parameters.AddWithValue("@senha", senhaHash is null ? DBNull.Value : senhaHash);
+        command.Parameters.AddWithValue("@id", usuario.Id);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<bool> ExcluirAsync(int id, CancellationToken ct = default)
+    {
+        await using var connection = await _database.OpenAsync(ct);
+        await using var command = new MySqlCommand(
+            "DELETE FROM usuarios WHERE id=@id", connection);
+        command.Parameters.AddWithValue("@id", id);
+        return await command.ExecuteNonQueryAsync(ct) == 1;
+    }
+
     public async Task AlterarAcessoAsync(int id, string nivel, bool ativo, CancellationToken ct = default)
     {
         await using var connection = await _database.OpenAsync(ct);

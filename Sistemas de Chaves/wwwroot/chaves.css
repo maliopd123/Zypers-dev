@@ -223,6 +223,13 @@ h1, h2, h3, p { margin-top: 0; }
 .button-blue { color: #fff; background: #3469a4; }
 .button-danger { color: #fff; background: #b94337; }
 .button-small { min-height: 29px; padding: 0 10px; font-size: 11px; }
+.user-actions { display: flex; gap: 6px; }
+.dashboard-grid.users-readonly { grid-template-columns: minmax(0, 1fr); }
+.user-confirm-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(15, 29, 20, .55); }
+.user-confirm-dialog { width: min(100%, 440px); padding: 24px; border: 1px solid #e5ebe6; border-radius: 14px; background: #fff; box-shadow: 0 18px 48px rgba(14, 33, 21, .22); }
+.user-confirm-dialog h2 { margin: 0 0 12px; color: #203529; font-size: 20px; }
+.user-confirm-dialog p { margin: 0 0 22px; color: #68776d; font-size: 13px; line-height: 1.6; }
+.user-confirm-dialog .form-footer { justify-content: flex-end; }
 .surface, .form-card, .data-card, .stat-card, .quick-card, .alert-card, .key-tile {
     border: 1px solid #e5ebe6;
     border-radius: 14px;
@@ -403,6 +410,9 @@ html[data-theme="dark"] .page-heading { color: #e8efe9; }
 html[data-theme="dark"] .page-heading p { color: #9eaca2; }
 html[data-theme="dark"] .eyebrow { color: #a8d3b2 !important; }
 html[data-theme="dark"] .surface, html[data-theme="dark"] .form-card, html[data-theme="dark"] .data-card, html[data-theme="dark"] .stat-card, html[data-theme="dark"] .quick-card, html[data-theme="dark"] .alert-card, html[data-theme="dark"] .key-tile, html[data-theme="dark"] .panel { color: #e2eae4; border-color: #2a3a30; background: #18241c; box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }
+html[data-theme="dark"] .user-confirm-dialog { color: #e2eae4; border-color: #2a3a30; background: #18241c; }
+html[data-theme="dark"] .user-confirm-dialog h2 { color: #e1ebe3; }
+html[data-theme="dark"] .user-confirm-dialog p { color: #a9b8ad; }
 html[data-theme="dark"] .stat-card::after { background: #203429; }
 html[data-theme="dark"] .stat-label, html[data-theme="dark"] .stat-foot, html[data-theme="dark"] .quick-card small, html[data-theme="dark"] .alert-card small { color: #a1b0a5; }
 html[data-theme="dark"] .stat-number { color: #b4dbbd; }

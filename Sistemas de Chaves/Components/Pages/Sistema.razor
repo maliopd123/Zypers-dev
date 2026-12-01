@@ -246,26 +246,62 @@ else if (Tela is "em-uso" or "atraso" or "historico")
 }
 else if (Tela == "usuarios")
 {
-    <div class="dashboard-grid">
-        <EditForm Model="_novoUsuario" OnValidSubmit="CadastrarUsuarioAsync" class="form-card">
-            <DataAnnotationsValidator />
-            <h2>Cadastrar usuário</h2>
-            <div class="form-grid">
-                <div class="form-field full"><label>Nome completo</label><InputText @bind-Value="_novoUsuario.Nome" required /></div>
-                <div class="form-field"><label>Código único</label><InputText @bind-Value="_novoUsuario.Codigo" required /></div>
-                <div class="form-field"><label>E-mail</label><InputText @bind-Value="_novoUsuario.Email" type="email" required /></div>
-                <div class="form-field"><label>Categoria</label><InputSelect @bind-Value="_novoUsuario.CategoriaId"><option value="0">Selecione</option>@foreach (var c in _categoriasUsuario){<option value="@c.Id">@c.Nome</option>}</InputSelect></div>
-                <div class="form-field"><label>Nível de acesso</label><InputSelect @bind-Value="_novoUsuario.NivelAcesso"><option value="consulta">Consulta</option><option value="operador">Operador</option><option value="administrador">Administrador</option></InputSelect></div>
-                <div class="form-field full"><label>Senha inicial</label><InputText @bind-Value="_novoUsuario.Senha" type="password" minlength="8" required /></div>
-            </div>
-            <div class="form-footer"><button class="button button-primary" type="submit">Salvar usuário</button></div>
-        </EditForm>
+    <div class="dashboard-grid @(!_administrador ? "users-readonly" : "")">
+        @if (_administrador)
+        {
+            <EditForm Model="_novoUsuario" OnValidSubmit="CadastrarUsuarioAsync" class="form-card">
+                <DataAnnotationsValidator />
+                <h2>@(_editandoUsuario ? "Editar usuário" : "Cadastrar usuário")</h2>
+                <div class="form-grid">
+                    <div class="form-field full"><label>Nome completo</label><InputText @bind-Value="_novoUsuario.Nome" required /></div>
+                    <div class="form-field"><label>Código único</label><InputText @bind-Value="_novoUsuario.Codigo" required /></div>
+                    <div class="form-field"><label>E-mail</label><InputText @bind-Value="_novoUsuario.Email" type="email" required /></div>
+                    <div class="form-field"><label>Categoria</label><InputSelect @bind-Value="_novoUsuario.CategoriaId"><option value="0">Selecione</option>@foreach (var c in _categoriasUsuario){<option value="@c.Id">@c.Nome</option>}</InputSelect></div>
+                    <div class="form-field"><label>Nível de acesso</label><InputSelect @bind-Value="_novoUsuario.NivelAcesso"><option value="consulta">Consulta</option><option value="operador">Operador</option><option value="administrador">Administrador</option></InputSelect></div>
+                    <div class="form-field full"><label>@(_editandoUsuario ? "Nova senha (opcional)" : "Senha inicial")</label><InputText @bind-Value="_novoUsuario.Senha" type="password" minlength="8" required="@(!_editandoUsuario)" autocomplete="new-password" /></div>
+                </div>
+                <div class="form-footer">
+                    <button class="button button-primary" type="submit">@(_editandoUsuario ? "Atualizar usuário" : "Salvar usuário")</button>
+                    @if (_editandoUsuario)
+                    {
+                        <button class="button button-light" type="button" @onclick="CancelarEdicaoUsuario">Cancelar edição</button>
+                    }
+                </div>
+            </EditForm>
+        }
         <section class="data-card table-scroll">
-            <table><thead><tr><th>Nome</th><th>Código</th><th>Categoria</th><th>Acesso</th><th>Status</th></tr></thead>
-                <tbody>@foreach (var usuario in _usuarios){<tr><td>@usuario.Nome</td><td>@usuario.Codigo</td><td>@usuario.Categoria</td><td>@NomeNivel(usuario.NivelAcesso)</td><td>@(usuario.Ativo ? "Ativo" : "Inativo")</td></tr>}</tbody>
+            <table><thead><tr><th>Nome</th><th>Código</th><th>Categoria</th><th>Acesso</th><th>Status</th>@if (_administrador){<th>Ações</th>}</tr></thead>
+                <tbody>
+                    @foreach (var usuario in _usuarios)
+                    {
+                        <tr>
+                            <td>@usuario.Nome</td><td>@usuario.Codigo</td><td>@usuario.Categoria</td><td>@NomeNivel(usuario.NivelAcesso)</td><td>@(usuario.Ativo ? "Ativo" : "Inativo")</td>
+                            @if (_administrador)
+                            {
+                                <td><div class="user-actions">
+                                    <button class="button button-light button-small" type="button" @onclick="() => EditarUsuario(usuario)">Editar</button>
+                                    <button class="button button-danger button-small" type="button" @onclick="() => ConfirmarExclusaoUsuario(usuario)">Excluir</button>
+                                </div></td>
+                            }
+                        </tr>
+                    }
+                </tbody>
             </table>
         </section>
     </div>
+    @if (_administrador && _usuarioParaExcluir is not null)
+    {
+        <div class="user-confirm-backdrop" role="presentation">
+            <section class="user-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmar-exclusao-titulo">
+                <h2 id="confirmar-exclusao-titulo">Confirmar exclusão</h2>
+                <p>O usuário <strong>@_usuarioParaExcluir.Nome</strong> será removido. Deseja continuar?</p>
+                <div class="form-footer">
+                    <button class="button button-light" type="button" @onclick="CancelarExclusaoUsuario">Cancelar</button>
+                    <button class="button button-danger" type="button" @onclick="ExcluirUsuarioAsync">Confirmar exclusão</button>
+                </div>
+            </section>
+        </div>
+    }
 }
 else if (Tela == "categorias")
 {
@@ -396,6 +432,8 @@ else
     private bool _operador;
     private bool _semAcesso;
     private bool _feedbackErro;
+    private bool _editandoUsuario;
+    private int _usuarioEmEdicaoId;
     private string _feedback = "";
     private string _erro = "";
     private string _buscaChave = "";
@@ -428,6 +466,7 @@ else
     private List<Movimentacao> _relatorio = [];
     private List<AlertaAtraso> _alertas = [];
     private Usuario? _perfil;
+    private Usuario? _usuarioParaExcluir;
     private Chave? _chaveTermo;
     private Usuario? _usuarioTermo;
 
@@ -441,7 +480,7 @@ else
         "em-uso" => "Chaves em Uso",
         "atraso" => "Chaves em Atraso",
         "historico" => "Histórico de Movimentações",
-        "usuarios" => "Cadastro de Usuários",
+        "usuarios" => _administrador ? "Cadastro de Usuários" : "Usuários",
         "categorias" => "Categorias de Usuários",
         "permissoes" => "Controle de Permissões",
         "configuracoes" => "Configurações do Sistema",
@@ -462,6 +501,7 @@ else
         "em-uso" => "Acompanhe as chaves que ainda estão dentro do prazo.",
         "atraso" => "Consulte as chaves que passaram do prazo de devolução.",
         "historico" => "Pesquise retiradas e devoluções por chave, usuário e período.",
+        "usuarios" => "Consulte os usuários cadastrados no sistema.",
         _ => "Gerencie o sistema de chaves do setor."
     };
 
@@ -472,7 +512,7 @@ else
         int.TryParse(_usuarioLogado.FindFirstValue(ClaimTypes.NameIdentifier), out _usuarioId);
         _administrador = _usuarioLogado.IsInRole("administrador");
         _operador = _usuarioLogado.IsInRole("operador");
-        _semAcesso = Tela is "usuarios" or "categorias" or "permissoes" or "configuracoes"
+        _semAcesso = Tela is "categorias" or "permissoes" or "configuracoes"
             ? !_administrador
             : Tela is "cadastro-chave" or "retirada" or "devolucao" or "relatorios" or "termo"
                 ? !_administrador && !_operador
@@ -520,7 +560,8 @@ else
                     _movimentacoes = await Movimentacoes.ListarAsync("historico");
                     break;
                 case "usuarios":
-                    _categoriasUsuario = await Categorias.ListarUsuariosAsync();
+                    if (_administrador)
+                        _categoriasUsuario = await Categorias.ListarUsuariosAsync();
                     _usuarios = await Usuarios.ListarAsync();
                     break;
                 case "categorias":
@@ -622,32 +663,127 @@ else
 
     private async Task CadastrarUsuarioAsync()
     {
+        if (!_administrador)
+            return;
+
         if (_novoUsuario.CategoriaId <= 0)
         {
             MostrarMensagem("Selecione uma categoria para o usuário.", true);
             return;
         }
+        if ((!_editandoUsuario && string.IsNullOrWhiteSpace(_novoUsuario.Senha))
+            || (!string.IsNullOrWhiteSpace(_novoUsuario.Senha) && _novoUsuario.Senha.Length < 8))
+        {
+            MostrarMensagem("A senha precisa ter pelo menos 8 caracteres.", true);
+            return;
+        }
         try
         {
-            var usuario = new Usuario
+            if (_editandoUsuario)
             {
-                Codigo = _novoUsuario.Codigo.Trim(),
-                Nome = _novoUsuario.Nome.Trim(),
-                Email = _novoUsuario.Email.Trim(),
-                CategoriaId = _novoUsuario.CategoriaId,
-                NivelAcesso = _novoUsuario.NivelAcesso
-            };
-            usuario.SenhaHash = PasswordHasher.HashPassword(usuario, _novoUsuario.Senha);
-            await Usuarios.CriarAsync(usuario);
-            _usuarios = await Usuarios.ListarAsync();
-            _novoUsuario = new UsuarioNovoForm();
-            MostrarMensagem("Usuário cadastrado.", false);
+                var usuario = new Usuario
+                {
+                    Id = _usuarioEmEdicaoId,
+                    Codigo = _novoUsuario.Codigo.Trim(),
+                    Nome = _novoUsuario.Nome.Trim(),
+                    Email = _novoUsuario.Email.Trim(),
+                    CategoriaId = _novoUsuario.CategoriaId,
+                    NivelAcesso = _novoUsuario.NivelAcesso
+                };
+                var senhaHash = string.IsNullOrWhiteSpace(_novoUsuario.Senha)
+                    ? null
+                    : PasswordHasher.HashPassword(usuario, _novoUsuario.Senha);
+                await Usuarios.AtualizarAsync(usuario, senhaHash);
+                _usuarios = await Usuarios.ListarAsync();
+                CancelarEdicaoUsuario();
+                MostrarMensagem("Usuário atualizado.", false);
+            }
+            else
+            {
+                var usuario = new Usuario
+                {
+                    Codigo = _novoUsuario.Codigo.Trim(),
+                    Nome = _novoUsuario.Nome.Trim(),
+                    Email = _novoUsuario.Email.Trim(),
+                    CategoriaId = _novoUsuario.CategoriaId,
+                    NivelAcesso = _novoUsuario.NivelAcesso
+                };
+                usuario.SenhaHash = PasswordHasher.HashPassword(usuario, _novoUsuario.Senha);
+                await Usuarios.CriarAsync(usuario);
+                _usuarios = await Usuarios.ListarAsync();
+                _novoUsuario = new UsuarioNovoForm();
+                MostrarMensagem("Usuário cadastrado.", false);
+            }
         }
         catch (Exception ex)
         {
             MostrarMensagem(ex is MySql.Data.MySqlClient.MySqlException { Number: 1062 }
                 ? "Esse código ou e-mail já está cadastrado."
-                : "Não foi possível cadastrar o usuário. Confira os dados.", true);
+                : _editandoUsuario
+                    ? "Não foi possível atualizar o usuário. Confira os dados."
+                    : "Não foi possível cadastrar o usuário. Confira os dados.", true);
+        }
+    }
+
+    private void EditarUsuario(Usuario usuario)
+    {
+        if (!_administrador)
+            return;
+
+        _usuarioEmEdicaoId = usuario.Id;
+        _editandoUsuario = true;
+        _novoUsuario = new UsuarioNovoForm
+        {
+            Nome = usuario.Nome,
+            Codigo = usuario.Codigo,
+            Email = usuario.Email,
+            CategoriaId = usuario.CategoriaId,
+            NivelAcesso = usuario.NivelAcesso
+        };
+        _feedback = "";
+    }
+
+    private void CancelarEdicaoUsuario()
+    {
+        _editandoUsuario = false;
+        _usuarioEmEdicaoId = 0;
+        _novoUsuario = new UsuarioNovoForm();
+    }
+
+    private void ConfirmarExclusaoUsuario(Usuario usuario)
+    {
+        if (_administrador)
+            _usuarioParaExcluir = usuario;
+    }
+
+    private void CancelarExclusaoUsuario() =>
+        _usuarioParaExcluir = null;
+
+    private async Task ExcluirUsuarioAsync()
+    {
+        if (!_administrador || _usuarioParaExcluir is null)
+            return;
+
+        var usuario = _usuarioParaExcluir;
+        try
+        {
+            if (!await Usuarios.ExcluirAsync(usuario.Id))
+            {
+                _usuarioParaExcluir = null;
+                MostrarMensagem("Não foi possível excluir o usuário. Ele pode já ter sido removido.", true);
+                return;
+            }
+
+            _usuarios.RemoveAll(item => item.Id == usuario.Id);
+            if (_editandoUsuario && _usuarioEmEdicaoId == usuario.Id)
+                CancelarEdicaoUsuario();
+            _usuarioParaExcluir = null;
+            MostrarMensagem("Usuário excluído com sucesso.", false);
+        }
+        catch (Exception)
+        {
+            _usuarioParaExcluir = null;
+            MostrarMensagem("Não foi possível realizar a exclusão do usuário.", true);
         }
     }
 
@@ -838,7 +974,6 @@ else
         public string Codigo { get; set; } = "";
         [Required, EmailAddress]
         public string Email { get; set; } = "";
-        [Required, MinLength(8)]
         public string Senha { get; set; } = "";
         public int CategoriaId { get; set; }
         public string NivelAcesso { get; set; } = "consulta";
