@@ -146,6 +146,104 @@ public sealed class MovimentacoesDAO
         }
     }
 
+    public async Task AtualizarAsync(Movimentacao movimentacao, CancellationToken ct = default)
+    {
+        if (movimentacao.PrevistaDevolucao <= movimentacao.RetiradaEm)
+            throw new InvalidOperationException("A previsão de devolução deve ser posterior à retirada.");
+        if (movimentacao.DevolvidaEm.HasValue && movimentacao.DevolvidaEm.Value < movimentacao.RetiradaEm)
+            throw new InvalidOperationException("A devolução não pode ser anterior à retirada.");
+
+        await using var connection = await _database.OpenAsync(ct);
+        using var transaction = await connection.BeginTransactionAsync(ct);
+        try
+        {
+            await using (var command = new MySqlCommand("""
+                UPDATE movimentacoes
+                SET retirada_em=@retirada, prevista_devolucao=@prevista,
+                    devolvida_em=@devolvida, observacoes=@observacoes,
+                    observacoes_devolucao=@observacoesDevolucao
+                WHERE id=@id AND (devolvida_em IS NULL) = (@devolvida IS NULL)
+                """, connection, (MySqlTransaction)transaction))
+            {
+                command.Parameters.AddWithValue("@id", movimentacao.Id);
+                command.Parameters.AddWithValue("@retirada", movimentacao.RetiradaEm);
+                command.Parameters.AddWithValue("@prevista", movimentacao.PrevistaDevolucao);
+                command.Parameters.AddWithValue("@devolvida", movimentacao.DevolvidaEm.HasValue ? movimentacao.DevolvidaEm.Value : DBNull.Value);
+                command.Parameters.AddWithValue("@observacoes", movimentacao.Observacoes);
+                command.Parameters.AddWithValue("@observacoesDevolucao", movimentacao.ObservacoesDevolucao);
+                if (await command.ExecuteNonQueryAsync(ct) != 1)
+                    throw new InvalidOperationException("Movimentação não encontrada ou alterada. Atualize a lista.");
+            }
+
+            await using (var command = new MySqlCommand("""
+                DELETE FROM alertas_atraso WHERE movimentacao_id=@id
+                AND (@devolvida IS NOT NULL OR @prevista >= NOW())
+                """, connection, (MySqlTransaction)transaction))
+            {
+                command.Parameters.AddWithValue("@id", movimentacao.Id);
+                command.Parameters.AddWithValue("@devolvida", movimentacao.DevolvidaEm.HasValue ? movimentacao.DevolvidaEm.Value : DBNull.Value);
+                command.Parameters.AddWithValue("@prevista", movimentacao.PrevistaDevolucao);
+                await command.ExecuteNonQueryAsync(ct);
+            }
+            await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    public async Task ExcluirAsync(int id, CancellationToken ct = default)
+    {
+        await using var connection = await _database.OpenAsync(ct);
+        using var transaction = await connection.BeginTransactionAsync(ct);
+        try
+        {
+            int chaveId;
+            bool emUso;
+            await using (var command = new MySqlCommand("""
+                SELECT chave_id, devolvida_em FROM movimentacoes WHERE id=@id FOR UPDATE
+                """, connection, (MySqlTransaction)transaction))
+            {
+                command.Parameters.AddWithValue("@id", id);
+                await using var reader = await command.ExecuteReaderAsync(ct);
+                if (!await reader.ReadAsync(ct))
+                    throw new InvalidOperationException("Movimentação não encontrada.");
+                chaveId = reader.Number("chave_id");
+                emUso = reader.IsDBNull(reader.GetOrdinal("devolvida_em"));
+            }
+
+            await using (var command = new MySqlCommand(
+                "DELETE FROM alertas_atraso WHERE movimentacao_id=@id", connection, (MySqlTransaction)transaction))
+            {
+                command.Parameters.AddWithValue("@id", id);
+                await command.ExecuteNonQueryAsync(ct);
+            }
+            await using (var command = new MySqlCommand(
+                "DELETE FROM movimentacoes WHERE id=@id", connection, (MySqlTransaction)transaction))
+            {
+                command.Parameters.AddWithValue("@id", id);
+                await command.ExecuteNonQueryAsync(ct);
+            }
+            if (emUso)
+            {
+                await using var command = new MySqlCommand("""
+                    UPDATE chaves SET situacao='disponivel' WHERE id=@chave AND situacao='em_uso'
+                    AND NOT EXISTS (SELECT 1 FROM movimentacoes WHERE chave_id=@chave AND devolvida_em IS NULL)
+                    """, connection, (MySqlTransaction)transaction);
+                command.Parameters.AddWithValue("@chave", chaveId);
+                await command.ExecuteNonQueryAsync(ct);
+            }
+            await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(ct);
+            throw;
+        }
+    }
+
     public async Task<List<Movimentacao>> ListarAsync(
         string tipo = "historico",
         string busca = "",

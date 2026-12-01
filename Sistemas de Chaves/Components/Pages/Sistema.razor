@@ -219,9 +219,51 @@ else if (Tela is "em-uso" or "atraso" or "historico")
         <input type="date" @bind="_fim" aria-label="Data final" />
         <button class="button button-light" type="submit">Filtrar</button>
     </form>
+    @if (Tela == "historico" && (_administrador || _operador) && _movimentacaoEdicao is not null)
+    {
+        <EditForm Model="_movimentacaoEdicao" OnValidSubmit="AtualizarHistoricoAsync" class="form-card">
+            <DataAnnotationsValidator />
+            <h2>Editar movimentação</h2>
+            <p>Chave: @_movimentacaoEdicao.CodigoChave · Usuário: @_movimentacaoEdicao.NomeUsuario</p>
+            <div class="form-grid">
+                <div class="form-field"><label>Data e hora da retirada</label><input type="datetime-local" @bind="_movimentacaoEdicao.RetiradaEm" required /></div>
+                <div class="form-field"><label>Previsão de devolução</label><input type="datetime-local" @bind="_movimentacaoEdicao.PrevistaDevolucao" required /></div>
+                @if (_movimentacaoEdicao.DevolvidaEm.HasValue)
+                {
+                    <div class="form-field full"><label>Data e hora da devolução</label><input type="datetime-local" @bind="_movimentacaoEdicao.DevolvidaEm" required /></div>
+                }
+                <div class="form-field full"><label>Observações da retirada</label><InputTextArea @bind-Value="_movimentacaoEdicao.Observacoes" maxlength="1000" /></div>
+                @if (_movimentacaoEdicao.DevolvidaEm.HasValue)
+                {
+                    <div class="form-field full"><label>Observações da devolução</label><InputTextArea @bind-Value="_movimentacaoEdicao.ObservacoesDevolucao" maxlength="1000" /></div>
+                }
+            </div>
+            <div class="form-footer">
+                <button class="button button-primary" type="submit" disabled="@_salvandoHistorico">Atualizar</button>
+                <button class="button button-light" type="button" @onclick="CancelarHistorico" disabled="@_salvandoHistorico">Cancelar</button>
+            </div>
+        </EditForm>
+    }
+    @if (Tela == "historico" && (_administrador || _operador) && _movimentacaoExcluir is not null)
+    {
+        <section class="form-card">
+            <h2>Excluir movimentação</h2>
+            <p>Tem certeza de que deseja excluir este registro? Esta ação não pode ser desfeita.</p>
+            <p>Chave: @_movimentacaoExcluir.CodigoChave · Usuário: @_movimentacaoExcluir.NomeUsuario</p>
+            <p>Retirada: @_movimentacaoExcluir.RetiradaEm.ToString("dd/MM/yyyy HH:mm")</p>
+            @if (_movimentacaoExcluir.DevolvidaEm is null)
+            {
+                <p>Ao excluir uma retirada em aberto, a chave voltará a ficar disponível se não houver outra retirada em aberto.</p>
+            }
+            <div class="form-footer">
+                <button class="button button-danger" type="button" @onclick="ExcluirHistoricoAsync" disabled="@_salvandoHistorico">Excluir</button>
+                <button class="button button-light" type="button" @onclick="CancelarHistorico" disabled="@_salvandoHistorico">Cancelar</button>
+            </div>
+        </section>
+    }
     <section class="data-card table-scroll">
         <table>
-            <thead><tr><th>Chave</th><th>Local</th><th>Usuário</th><th>Retirada</th><th>Previsão</th><th>Devolução</th><th>Situação</th>@if (Tela != "historico"){<th>Ação</th>}</tr></thead>
+            <thead><tr><th>Chave</th><th>Local</th><th>Usuário</th><th>Retirada</th><th>Previsão</th><th>Devolução</th><th>Situação</th>@if (Tela != "historico"){<th>Ação</th>}else if (_administrador || _operador){<th>Ações</th>}</tr></thead>
             <tbody>
                 @foreach (var item in _movimentacoes)
                 {
@@ -233,6 +275,13 @@ else if (Tela is "em-uso" or "atraso" or "historico")
                         @if (Tela != "historico")
                         {
                             <td><button class="button button-light button-small" type="button" @onclick="() => AbrirDevolucao(item)">Devolver</button></td>
+                        }
+                        else if (_administrador || _operador)
+                        {
+                            <td>
+                                <button class="button button-light button-small" type="button" @onclick="() => EditarHistorico(item)" disabled="@_salvandoHistorico"><i class="bi bi-pencil"></i> Editar</button>
+                                <button class="button button-danger button-small" type="button" @onclick="() => AbrirExclusaoHistorico(item)" disabled="@_salvandoHistorico"><i class="bi bi-trash"></i> Excluir</button>
+                            </td>
                         }
                     </tr>
                 }
@@ -461,6 +510,9 @@ else
     private List<Chave> _chaves = [];
     private List<Usuario> _usuarios = [];
     private List<Movimentacao> _movimentacoes = [];
+    private Movimentacao? _movimentacaoEdicao;
+    private Movimentacao? _movimentacaoExcluir;
+    private bool _salvandoHistorico;
     private List<Movimentacao> _recentes = [];
     private List<Movimentacao> _pendentes = [];
     private List<Movimentacao> _relatorio = [];
@@ -519,6 +571,7 @@ else
                 : false;
         _erro = "";
         _feedback = "";
+        CancelarHistorico();
         if (!_semAcesso)
             await CarregarTelaAsync();
     }
@@ -557,7 +610,7 @@ else
                     _movimentacoes = await Movimentacoes.ListarAsync("atrasada");
                     break;
                 case "historico":
-                    _movimentacoes = await Movimentacoes.ListarAsync("historico");
+                    await FiltrarMovimentacoesAsync();
                     break;
                 case "usuarios":
                     if (_administrador)
@@ -599,6 +652,92 @@ else
     {
         var tipo = Tela == "atraso" ? "atrasada" : Tela == "em-uso" ? "em_uso" : "historico";
         _movimentacoes = await Movimentacoes.ListarAsync(tipo, _buscaMovimentacao, _inicio, _fim);
+    }
+
+    private void EditarHistorico(Movimentacao item)
+    {
+        if (Tela != "historico" || (!_administrador && !_operador) || _salvandoHistorico)
+            return;
+        _movimentacaoExcluir = null;
+        _movimentacaoEdicao = new Movimentacao
+        {
+            Id = item.Id,
+            CodigoChave = item.CodigoChave,
+            NomeUsuario = item.NomeUsuario,
+            RetiradaEm = item.RetiradaEm,
+            PrevistaDevolucao = item.PrevistaDevolucao,
+            DevolvidaEm = item.DevolvidaEm,
+            Observacoes = item.Observacoes,
+            ObservacoesDevolucao = item.ObservacoesDevolucao
+        };
+        _feedback = "";
+    }
+
+    private void AbrirExclusaoHistorico(Movimentacao item)
+    {
+        if (Tela != "historico" || (!_administrador && !_operador) || _salvandoHistorico)
+            return;
+        _movimentacaoEdicao = null;
+        _movimentacaoExcluir = item;
+        _feedback = "";
+    }
+
+    private void CancelarHistorico()
+    {
+        _movimentacaoEdicao = null;
+        _movimentacaoExcluir = null;
+    }
+
+    private async Task AtualizarHistoricoAsync()
+    {
+        if (Tela != "historico" || (!_administrador && !_operador) || _movimentacaoEdicao is null || _salvandoHistorico)
+            return;
+        _salvandoHistorico = true;
+        try
+        {
+            await Movimentacoes.AtualizarAsync(_movimentacaoEdicao);
+            CancelarHistorico();
+            await FiltrarMovimentacoesAsync();
+            MostrarMensagem("Movimentação atualizada.", false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            MostrarMensagem(ex.Message, true);
+        }
+        catch (Exception)
+        {
+            MostrarMensagem("Não foi possível atualizar a movimentação.", true);
+        }
+        finally
+        {
+            _salvandoHistorico = false;
+        }
+    }
+
+    private async Task ExcluirHistoricoAsync()
+    {
+        if (Tela != "historico" || (!_administrador && !_operador) || _movimentacaoExcluir is null || _salvandoHistorico)
+            return;
+        _salvandoHistorico = true;
+        try
+        {
+            await Movimentacoes.ExcluirAsync(_movimentacaoExcluir.Id);
+            CancelarHistorico();
+            await FiltrarMovimentacoesAsync();
+            MostrarMensagem("Movimentação excluída.", false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            MostrarMensagem(ex.Message, true);
+        }
+        catch (Exception)
+        {
+            MostrarMensagem("Não foi possível excluir a movimentação.", true);
+        }
+        finally
+        {
+            _salvandoHistorico = false;
+        }
     }
 
     private async Task SalvarChaveAsync()
