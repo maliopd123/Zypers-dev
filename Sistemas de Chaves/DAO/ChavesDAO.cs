@@ -91,13 +91,39 @@ public sealed class ChavesDAO
         await command.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task<Chave?> ObterPorIdAsync(int id, CancellationToken ct = default)
+    {
+        await using var connection = await _database.OpenAsync(ct);
+        await using var command = new MySqlCommand("""
+            SELECT k.id, k.codigo, k.descricao, k.local, k.categoria_id,
+                   c.nome AS categoria, k.data_cadastro, COALESCE(k.observacoes, '') AS observacoes
+            FROM chaves k JOIN categorias_chave c ON c.id=k.categoria_id
+            WHERE k.id=@id AND k.situacao='disponivel'
+            """, connection);
+        command.Parameters.AddWithValue("@id", id);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct))
+            return null;
+        return new Chave
+        {
+            Id = reader.Number("id"),
+            Codigo = reader.Text("codigo"),
+            Descricao = reader.Text("descricao"),
+            Local = reader.Text("local"),
+            CategoriaId = reader.Number("categoria_id"),
+            Categoria = reader.Text("categoria"),
+            DataCadastro = reader.GetDateTime(reader.GetOrdinal("data_cadastro")),
+            Observacoes = reader.Text("observacoes")
+        };
+    }
+
     public async Task AtualizarAsync(Chave chave, CancellationToken ct = default)
     {
         await using var connection = await _database.OpenAsync(ct);
         await using var command = new MySqlCommand("""
             UPDATE chaves
             SET codigo=@codigo, descricao=@descricao, local=@local, categoria_id=@categoria, observacoes=@observacoes
-            WHERE id=@id
+            WHERE id=@id AND situacao='disponivel'
             """, connection);
         command.Parameters.AddWithValue("@codigo", chave.Codigo.Trim());
         command.Parameters.AddWithValue("@descricao", chave.Descricao.Trim());
@@ -105,7 +131,21 @@ public sealed class ChavesDAO
         command.Parameters.AddWithValue("@categoria", chave.CategoriaId);
         command.Parameters.AddWithValue("@observacoes", string.IsNullOrWhiteSpace(chave.Observacoes) ? DBNull.Value : chave.Observacoes.Trim());
         command.Parameters.AddWithValue("@id", chave.Id);
-        await command.ExecuteNonQueryAsync(ct);
+        if (await command.ExecuteNonQueryAsync(ct) != 1)
+            throw new InvalidOperationException("A chave não está mais disponível ou não foi encontrada.");
+    }
+
+    public async Task ExcluirAsync(int id, CancellationToken ct = default)
+    {
+        await using var connection = await _database.OpenAsync(ct);
+        await using var command = new MySqlCommand("""
+            DELETE FROM chaves
+            WHERE id=@id AND situacao='disponivel'
+              AND NOT EXISTS (SELECT 1 FROM movimentacoes WHERE chave_id=@id)
+            """, connection);
+        command.Parameters.AddWithValue("@id", id);
+        if (await command.ExecuteNonQueryAsync(ct) != 1)
+            throw new InvalidOperationException("A chave possui movimentações, não está disponível ou não foi encontrada.");
     }
 
     public async Task InativarAsync(int id, CancellationToken ct = default)

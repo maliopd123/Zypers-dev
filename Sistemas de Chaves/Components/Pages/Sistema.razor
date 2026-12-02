@@ -1,5 +1,6 @@
 @page "/"
 @page "/sistema/{Tela}"
+@page "/sistema/{Tela}/{Id:int}"
 @attribute [Authorize]
 @using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
@@ -24,7 +25,7 @@
         <h1>@Titulo</h1>
         <p>@Descricao</p>
     </div>
-    @if (Tela == "chaves-disponiveis")
+    @if (Tela == "chaves-disponiveis" && (_administrador || _operador))
     {
         <a class="button button-light" href="/sistema/cadastro-chave">Cadastrar chave</a>
     }
@@ -111,7 +112,13 @@ else if (Tela is null or "" or "inicio")
         </section>
     </div>
 }
-else if (Tela == "cadastro-chave")
+else if ((Tela is "editar-chave" or "excluir-chave") && !_chaveEncontrada)
+{
+    <section class="surface empty-state">
+        <div><h2>Chave não encontrada ou indisponível</h2><a href="/sistema/chaves-disponiveis">Voltar para a lista</a></div>
+    </section>
+}
+else if (Tela is "cadastro-chave" or "editar-chave")
 {
     <EditForm Model="_novaChave" OnValidSubmit="SalvarChaveAsync" class="form-card">
         <DataAnnotationsValidator />
@@ -130,11 +137,27 @@ else if (Tela == "cadastro-chave")
                 </InputSelect>
                 <ValidationMessage For="@(() => _novaChave.CategoriaId)" />
             </div>
-            <div class="form-field"><label>Data de cadastro</label><input type="date" value="@DateTime.Today.ToString("yyyy-MM-dd")" disabled /></div>
+            <div class="form-field"><label>Data de cadastro</label><input type="date" value="@_novaChave.DataCadastro.ToString("yyyy-MM-dd")" disabled /></div>
             <div class="form-field full"><label>Observações <small>(opcional)</small></label><InputTextArea @bind-Value="_novaChave.Observacoes" placeholder="Informações adicionais" /></div>
         </div>
-        <div class="form-footer"><a class="button button-light" href="/">Cancelar</a><button class="button button-primary" type="submit">Salvar chave</button></div>
+        <div class="form-footer"><a class="button button-light" href="/sistema/chaves-disponiveis">Cancelar</a><button class="button button-primary" type="submit" disabled="@_salvandoChave">@(Tela == "editar-chave" ? "Atualizar" : "Salvar chave")</button></div>
     </EditForm>
+}
+else if (Tela == "excluir-chave")
+{
+    <section class="form-card">
+        <h2>Confirmar exclusão</h2>
+        <p>Tem certeza de que deseja excluir esta chave? A ação não pode ser desfeita.</p>
+        <p>Chaves com movimentações registradas não podem ser excluídas.</p>
+        <p><strong>Código:</strong> @_novaChave.Codigo</p>
+        <p><strong>Descrição:</strong> @_novaChave.Descricao</p>
+        <p><strong>Local:</strong> @_novaChave.Local</p>
+        <p><strong>Categoria:</strong> @_novaChave.Categoria</p>
+        <div class="form-footer">
+            <button class="button button-danger" type="button" @onclick="ExcluirChaveAsync" disabled="@_salvandoChave"><i class="bi bi-trash"></i> Excluir</button>
+            <a class="button button-light" href="/sistema/chaves-disponiveis">Cancelar</a>
+        </div>
+    </section>
 }
 else if (Tela == "chaves-disponiveis")
 {
@@ -158,11 +181,20 @@ else if (Tela == "chaves-disponiveis")
         <div class="key-grid">
             @foreach (var chave in _chaves)
             {
-                <button class="key-tile" type="button" @onclick="() => AbrirRetirada(chave)">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="4"></circle><path d="m11 11 9 9m-3-3 2-2m-5-1 2-2"></path></svg>
-                    <strong>@chave.Codigo</strong>
-                    <small>@chave.Descricao</small>
-                </button>
+                <div>
+                    <button class="key-tile" style="width:100%" type="button" @onclick="() => AbrirRetirada(chave)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="4"></circle><path d="m11 11 9 9m-3-3 2-2m-5-1 2-2"></path></svg>
+                        <strong>@chave.Codigo</strong>
+                        <small>@chave.Descricao</small>
+                    </button>
+                    @if (_administrador || _operador)
+                    {
+                        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">
+                            <a class="button button-light button-small" href="@($"/sistema/editar-chave/{chave.Id}")" title="Editar"><i class="bi bi-pencil"></i> Editar</a>
+                            <a class="button button-danger button-small" href="@($"/sistema/excluir-chave/{chave.Id}")" title="Excluir"><i class="bi bi-trash"></i> Excluir</a>
+                        </div>
+                    }
+                </div>
             }
         </div>
     }
@@ -474,6 +506,9 @@ else
 
 @code {
     [Parameter] public string? Tela { get; set; }
+    [Parameter] public int? Id { get; set; }
+    private bool _chaveEncontrada = true;
+    private bool _salvandoChave;
 
     private ClaimsPrincipal _usuarioLogado = new(new ClaimsIdentity());
     private int _usuarioId;
@@ -526,6 +561,8 @@ else
     {
         "inicio" => "Painel de Controle",
         "cadastro-chave" => "Cadastrar Nova Chave",
+        "editar-chave" => "Editar Chave",
+        "excluir-chave" => "Excluir Chave",
         "chaves-disponiveis" => "Chaves Disponíveis",
         "retirada" => "Registro de Uso",
         "devolucao" => "Devolução de Chave",
@@ -547,6 +584,8 @@ else
     {
         "inicio" => "Acompanhe a situação das chaves e as movimentações recentes.",
         "cadastro-chave" => "Registre uma chave e informe onde ela fica guardada.",
+        "editar-chave" => "Atualize os dados da chave disponível.",
+        "excluir-chave" => "Confira os dados antes de confirmar a exclusão.",
         "chaves-disponiveis" => "Consulte as chaves que podem ser retiradas.",
         "retirada" => "Registre quem retirou a chave e quando ela deve ser devolvida.",
         "devolucao" => "Finalize uma movimentação e libere a chave.",
@@ -566,11 +605,12 @@ else
         _operador = _usuarioLogado.IsInRole("operador");
         _semAcesso = Tela is "categorias" or "permissoes" or "configuracoes"
             ? !_administrador
-            : Tela is "cadastro-chave" or "retirada" or "devolucao" or "relatorios" or "termo"
+            : Tela is "cadastro-chave" or "editar-chave" or "excluir-chave" or "retirada" or "devolucao" or "relatorios" or "termo"
                 ? !_administrador && !_operador
                 : false;
         _erro = "";
         _feedback = "";
+        _chaveEncontrada = true;
         CancelarHistorico();
         if (!_semAcesso)
             await CarregarTelaAsync();
@@ -588,7 +628,16 @@ else
                     _alertas = await Alertas.ListarAsync();
                     break;
                 case "cadastro-chave":
+                    _novaChave = new Chave { DataCadastro = DateTime.Today };
                     _categoriasChave = await Categorias.ListarChavesAsync();
+                    break;
+                case "editar-chave":
+                case "excluir-chave":
+                    var chave = Id.HasValue ? await Chaves.ObterPorIdAsync(Id.Value) : null;
+                    _chaveEncontrada = chave is not null;
+                    _novaChave = chave ?? new Chave();
+                    if (Tela == "editar-chave" && _chaveEncontrada)
+                        _categoriasChave = await Categorias.ListarChavesAsync();
                     break;
                 case "chaves-disponiveis":
                     _categoriasChave = await Categorias.ListarChavesAsync();
@@ -742,18 +791,63 @@ else
 
     private async Task SalvarChaveAsync()
     {
+        if ((!_administrador && !_operador) || _salvandoChave)
+            return;
+        if (Tela == "editar-chave" && (!_chaveEncontrada || Id != _novaChave.Id))
+            return;
+        _salvandoChave = true;
         try
         {
-            _novaChave.DataCadastro = DateTime.Now;
-            await Chaves.CriarAsync(_novaChave);
-            MostrarMensagem("Chave cadastrada.", false);
-            _novaChave = new Chave { DataCadastro = DateTime.Today };
+            if (Tela == "editar-chave")
+            {
+                await Chaves.AtualizarAsync(_novaChave);
+                Navigation.NavigateTo("/sistema/chaves-disponiveis");
+            }
+            else if (Tela == "cadastro-chave")
+            {
+                _novaChave.DataCadastro = DateTime.Now;
+                await Chaves.CriarAsync(_novaChave);
+                MostrarMensagem("Chave cadastrada.", false);
+                _novaChave = new Chave { DataCadastro = DateTime.Today };
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            MostrarMensagem(ex.Message, true);
         }
         catch (Exception ex)
         {
             MostrarMensagem(ex is MySql.Data.MySqlClient.MySqlException { Number: 1062 }
                 ? "Esse código de chave já está cadastrado."
                 : "Não foi possível salvar a chave. Confira os dados.", true);
+        }
+        finally
+        {
+            _salvandoChave = false;
+        }
+    }
+
+    private async Task ExcluirChaveAsync()
+    {
+        if (Tela != "excluir-chave" || (!_administrador && !_operador) || !_chaveEncontrada || !Id.HasValue || Id.Value != _novaChave.Id || _salvandoChave)
+            return;
+        _salvandoChave = true;
+        try
+        {
+            await Chaves.ExcluirAsync(Id.Value);
+            Navigation.NavigateTo("/sistema/chaves-disponiveis");
+        }
+        catch (InvalidOperationException ex)
+        {
+            MostrarMensagem(ex.Message, true);
+        }
+        catch (Exception)
+        {
+            MostrarMensagem("Não foi possível excluir a chave.", true);
+        }
+        finally
+        {
+            _salvandoChave = false;
         }
     }
 
